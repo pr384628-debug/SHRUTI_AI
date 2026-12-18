@@ -4,6 +4,8 @@ import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.launch
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
@@ -16,6 +18,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.platform.LocalContext
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -77,11 +81,13 @@ class MainActivity : ComponentActivity(), TextToSpeech.OnInitListener {
         if (result.resultCode == RESULT_OK) {
             val spoken = result.data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull()
             if (!spoken.isNullOrBlank()) {
-                val response = ShrutiBrain.reply(spoken)
-                speak(response)
-                // Voice results are surfaced through the app state using a broadcast-free callback below.
-                voiceText = spoken
-                voiceReply = response
+                lifecycleScope.launch {
+                    val key = getSharedPreferences("shruti_settings", MODE_PRIVATE).getString("gemini_api_key", "") ?: ""
+                    val response = if (key.isBlank()) ShrutiBrain.reply(spoken) else GeminiService.reply(key, spoken)
+                    speak(response)
+                    voiceText = spoken
+                    voiceReply = response
+                }
             }
         }
     }
@@ -139,7 +145,11 @@ fun ShrutiApp(onSpeak: (String) -> Unit, onListen: () -> Unit) {
                 }
                 Text("● ONLINE", color = Color(0xFF70F0A0), fontSize = 12.sp)
             }
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(10.dp))
+            OutlinedTextField(value = apiKey, onValueChange = { apiKey = it; prefs.edit().putString("gemini_api_key", it).apply() },
+                modifier = Modifier.fillMaxWidth(), label = { Text("Gemini API key (saved on device)") },
+                placeholder = { Text("Paste API key") }, singleLine = true)
+            Spacer(Modifier.height(8.dp))
             Card(Modifier.fillMaxWidth(), colors = CardDefaults.cardColors(containerColor = Color(0xFF10243A)),
                 shape = RoundedCornerShape(20.dp)) {
                 Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -173,13 +183,20 @@ fun ShrutiApp(onSpeak: (String) -> Unit, onListen: () -> Unit) {
                 Button(onClick = {
                     val text = input.trim()
                     if (text.isNotEmpty()) {
-                        val reply = ShrutiBrain.reply(text)
-                        messages = messages + ChatMessage(text, false) + ChatMessage(reply, true)
-                        onSpeak(reply); input = ""
+                        messages = messages + ChatMessage(text, false)
+                        input = ""
+                        loading = true
+                        scope.launch {
+                            val reply = if (apiKey.isBlank()) ShrutiBrain.reply(text) else GeminiService.reply(apiKey, text)
+                            messages = messages + ChatMessage(reply, true)
+                            onSpeak(reply)
+                            loading = false
+                        }
                     }
                 }, enabled = input.isNotBlank()) { Text("Send") }
             }
-            Text("V1 FOUNDATION • Wake-word always-on not enabled", color = Color.Gray,
+            if (loading) { Text("SHRUTI is thinking…", color = cyan, fontSize = 12.sp) }
+            Text("PHASE 2 • Gemini AI • No Firebase", color = Color.Gray,
                 fontSize = 10.sp, modifier = Modifier.padding(top = 8.dp))
         }
     }
