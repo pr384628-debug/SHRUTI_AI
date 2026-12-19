@@ -5,7 +5,6 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.launch
 import android.speech.RecognizerIntent
 import android.speech.tts.TextToSpeech
 import androidx.activity.ComponentActivity
@@ -122,6 +121,11 @@ object ShrutiBrain {
 fun ShrutiApp(onSpeak: (String) -> Unit, onListen: () -> Unit) {
     val bg = Color(0xFF07111F)
     val cyan = Color(0xFF43D9FF)
+    val context = LocalContext.current
+    val prefs = remember(context) { context.getSharedPreferences("shruti_settings", android.content.Context.MODE_PRIVATE) }
+    var apiKey by remember { mutableStateOf(prefs.getString("gemini_api_key", "") ?: "") }
+    var loading by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
     var input by remember { mutableStateOf("") }
     var messages by remember { mutableStateOf(listOf(ChatMessage("Hello, Boss! I am SHRUTI AI. How can I help?", true))) }
     val voiceText = MainActivity.voiceText
@@ -187,10 +191,13 @@ fun ShrutiApp(onSpeak: (String) -> Unit, onListen: () -> Unit) {
                         input = ""
                         loading = true
                         scope.launch {
-                            val reply = if (apiKey.isBlank()) ShrutiBrain.reply(text) else GeminiService.reply(apiKey, text)
-                            messages = messages + ChatMessage(reply, true)
-                            onSpeak(reply)
-                            loading = false
+                            try {
+                                val reply = if (apiKey.isBlank()) ShrutiBrain.reply(text) else GeminiService.reply(apiKey, text)
+                                messages = messages + ChatMessage(reply, true)
+                                onSpeak(reply)
+                            } finally {
+                                loading = false
+                            }
                         }
                     }
                 }, enabled = input.isNotBlank()) { Text("Send") }
